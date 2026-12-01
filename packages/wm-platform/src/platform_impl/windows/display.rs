@@ -181,7 +181,9 @@ impl Display {
 
 impl From<Display> for crate::Display {
   fn from(display: Display) -> Self {
-    crate::Display { inner: display }
+    crate::Display {
+      inner: display.into(),
+    }
   }
 }
 

@@ -5,7 +5,9 @@ use wm_platform::{NativeWindow, RectDelta};
 
 use crate::{
   commands::{
-    container::{attach_container, set_focused_descendant},
+    container::{
+      attach_container, set_focused_descendant, tiling_insertion_target,
+    },
     window::run_window_rules,
   },
   models::{
@@ -340,10 +342,8 @@ fn insertion_target(
     };
 
     if let Some(sibling) = sibling {
-      return Ok((
-        sibling.parent().context("No parent.")?,
-        sibling.index() + 1,
-      ));
+      return tiling_insertion_target(&sibling)
+        .context("No insertion parent.");
     }
   }
 

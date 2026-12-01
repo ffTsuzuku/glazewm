@@ -17,8 +17,9 @@ use wm_platform::{
 use crate::{
   commands::{
     container::{
-      focus_container_by_id, focus_in_direction, set_layout,
-      set_tiling_direction, toggle_layout, toggle_tiling_direction,
+      focus_container_by_id, focus_in_direction, group_window, set_layout,
+      set_tiling_direction, tiling_focus_target, toggle_layout,
+      toggle_tiling_direction, ungroup_window, UngroupTarget,
     },
     general::{
       cycle_focus, disable_binding_mode, enable_binding_mode,
@@ -231,6 +232,52 @@ impl WindowManager {
     }
 
     match &command {
+      InvokeCommand::Group(args) => {
+        let source = subject_container
+          .as_tiling_window()
+          .context("Grouping requires a tiling window.")?
+          .clone();
+        let target = if let Some(id) = args.with {
+          state
+            .container_by_id(id)
+            .context("No target window with that ID.")?
+        } else {
+          tiling_focus_target(
+            &subject_container,
+            args
+              .direction
+              .as_ref()
+              .context("Specify a grouping target.")?,
+          )?
+          .context("No neighboring window on this workspace.")?
+        };
+        group_window(
+          &source,
+          target
+            .as_tiling_window()
+            .context("Grouping requires a tiling target window.")?
+            .clone(),
+          state,
+          config,
+        )
+      }
+      InvokeCommand::Ungroup(args) => {
+        let source = subject_container
+          .as_tiling_window()
+          .context("Ungrouping requires a tiling window.")?
+          .clone();
+        let target = if args.all {
+          UngroupTarget::All
+        } else {
+          UngroupTarget::Direction(
+            args
+              .direction
+              .clone()
+              .context("Specify an extraction direction or --all.")?,
+          )
+        };
+        ungroup_window(&source, target, state, config)
+      }
       InvokeCommand::AdjustBorders(args) => {
         match subject_container.as_window_container() {
           Ok(window) => {

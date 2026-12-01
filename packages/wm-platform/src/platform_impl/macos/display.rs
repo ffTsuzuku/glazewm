@@ -182,7 +182,9 @@ fn appkit_rect_to_cg_rect(
 
 impl From<Display> for crate::Display {
   fn from(display: Display) -> Self {
-    crate::Display { inner: display }
+    crate::Display {
+      inner: display.into(),
+    }
   }
 }
 

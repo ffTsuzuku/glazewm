@@ -2,10 +2,10 @@ use std::cell::Ref;
 
 use ambassador::delegatable_trait;
 use anyhow::Context;
-use wm_common::{GapsConfig, TilingDirection};
+use wm_common::{ContainerLayout, GapsConfig, TilingDirection};
 
-use super::{CommonGetters, TilingDirectionGetters};
-use crate::models::{Container, DirectionContainer, TilingContainer};
+use super::{CommonGetters, PositionGetters, TilingDirectionGetters};
+use crate::models::TilingContainer;
 
 pub const MIN_TILING_SIZE: f32 = 0.01;
 
@@ -46,39 +46,44 @@ pub trait TilingSizeGetters: CommonGetters {
     &self,
     is_width_resize: bool,
   ) -> anyhow::Result<Option<TilingContainer>> {
-    let parent = self.direction_container().context("No parent.")?;
-
-    let tiling_direction = parent.tiling_direction();
-
-    // Whether the resize is in the inverse of its tiling direction.
-    let is_inverse_resize = match tiling_direction {
-      TilingDirection::Horizontal => !is_width_resize,
-      TilingDirection::Vertical => is_width_resize,
-    };
-
-    let container_to_resize = if is_inverse_resize {
-      match parent {
-        // Prevent workspaces from being resized.
-        DirectionContainer::Split(parent) => Some(parent.into()),
-        DirectionContainer::Workspace(_) => None,
-      }
+    let direction = if is_width_resize {
+      TilingDirection::Horizontal
     } else {
-      let grandparent = parent.parent().context("No grandparent.")?;
-
-      if self.tiling_siblings().count() > 0 {
-        // Window can only be resized if it has siblings.
-        Some(self.as_tiling_container()?)
-      } else {
-        // Resize grandparent in layouts like H[1 V[2 H[3]]], where
-        // container 3 is resized horizontally.
-        match grandparent {
-          Container::Split(grandparent) => Some(grandparent.into()),
-          _ => None,
-        }
-      }
+      TilingDirection::Vertical
     };
+    let mut child = self.as_container();
+    while let Some(parent) = child.parent() {
+      let Ok(parent) = parent.as_direction_container() else {
+        break;
+      };
+      if parent.layout() == ContainerLayout::Tiles
+        && parent.tiling_direction() == direction
+        && parent.tiling_children().count() > 1
+      {
+        return Ok(Some(child.as_tiling_container()?));
+      }
+      child = parent.as_container();
+    }
+    Ok(None)
+  }
 
-    Ok(container_to_resize)
+  /// Available length shared by this allocation and its tiled siblings.
+  fn resize_available_length(
+    &self,
+    is_width_resize: bool,
+  ) -> anyhow::Result<i32> {
+    let parent = self.parent().context("No parent.")?;
+    let rect = parent.to_rect()?;
+    let (horizontal_gap, vertical_gap) = self.inner_gaps()?;
+    let count = i32::try_from(self.tiling_siblings().count())?;
+    Ok(
+      if is_width_resize {
+        rect.width() - horizontal_gap * count
+      } else {
+        rect.height() - vertical_gap * count
+      }
+      .max(1),
+    )
   }
 }
 

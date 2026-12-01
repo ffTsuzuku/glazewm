@@ -229,6 +229,30 @@ keybindings:
   - commands: ['toggle-layout']
     bindings: ['alt+s']
 
+  # Group the focused window with a neighbor in an accordion split.
+  - commands: ['group --direction left']
+    bindings: ['alt+ctrl+left']
+  - commands: ['group --direction right']
+    bindings: ['alt+ctrl+right']
+  - commands: ['group --direction up']
+    bindings: ['alt+ctrl+up']
+  - commands: ['group --direction down']
+    bindings: ['alt+ctrl+down']
+
+  # Extract the focused window to a tile beside its accordion group.
+  - commands: ['ungroup --direction left']
+    bindings: ['alt+ctrl+shift+left']
+  - commands: ['ungroup --direction right']
+    bindings: ['alt+ctrl+shift+right']
+  - commands: ['ungroup --direction up']
+    bindings: ['alt+ctrl+shift+up']
+  - commands: ['ungroup --direction down']
+    bindings: ['alt+ctrl+shift+down']
+
+  # Dissolve the focused window's accordion group into tiles.
+  - commands: ['ungroup --all']
+    bindings: ['alt+ctrl+s']
+
   # Change focus from tiling windows -> floating -> fullscreen.
   - commands: ['wm-cycle-focus']
     bindings: ['alt+space']

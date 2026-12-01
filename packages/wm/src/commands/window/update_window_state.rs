@@ -4,7 +4,8 @@ use wm_common::WindowState;
 
 use crate::{
   commands::container::{
-    move_container_within_tree, replace_container, resize_tiling_container,
+    move_container_within_tree, replace_container,
+    resize_tiling_container, tiling_insertion_target,
   },
   models::{Container, InsertionTarget, WindowContainer},
   traits::{CommonGetters, TilingSizeGetters, WindowGetters},
@@ -75,7 +76,7 @@ fn set_tiling(
         .descendant_focus_order()
         .find(Container::is_tiling_window)?;
 
-      Some((focused_window.parent()?, focused_window.index() + 1))
+      tiling_insertion_target(&focused_window)
     })
     // Default to inserting at the end of the workspace.
     .unwrap_or((workspace.clone().into(), workspace.child_count()));

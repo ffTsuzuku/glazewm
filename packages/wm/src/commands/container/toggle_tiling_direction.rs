@@ -24,7 +24,10 @@ pub fn toggle_tiling_direction(
 
       Ok(workspace.into())
     }
-    // Can only toggle tiling direction from a tiling window or workspace.
+    Container::Split(split) => {
+      split.set_tiling_direction(split.tiling_direction().inverse());
+      Ok(split.into())
+    }
     _ => return Ok(()),
   }?;
 
@@ -32,6 +35,9 @@ pub fn toggle_tiling_direction(
     direction_container: direction_container.to_dto()?,
     new_tiling_direction: direction_container.tiling_direction(),
   });
+  state
+    .pending_sync
+    .queue_container_to_redraw(direction_container);
 
   Ok(())
 }

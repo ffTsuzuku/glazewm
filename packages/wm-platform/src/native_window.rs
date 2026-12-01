@@ -432,13 +432,22 @@ impl NativeWindowWindowsExt for NativeWindow {
 
 #[derive(Clone, Debug)]
 pub struct NativeWindow {
-  pub(crate) inner: platform_impl::NativeWindow,
+  pub(crate) inner:
+    crate::native_handle::NativeHandle<platform_impl::NativeWindow>,
 }
 
 impl NativeWindow {
   /// Gets the unique identifier for this window.
   #[must_use]
   pub fn id(&self) -> WindowId {
+    #[cfg(feature = "test_utils")]
+    if let crate::native_handle::NativeHandle::Mock(id) = &self.inner {
+      #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap
+      )]
+      return WindowId(*id as _);
+    }
     self.inner.id()
   }
 
@@ -561,7 +570,7 @@ impl NativeWindow {
 
 impl PartialEq for NativeWindow {
   fn eq(&self, other: &Self) -> bool {
-    self.inner.id() == other.inner.id()
+    self.id() == other.id()
   }
 }
 

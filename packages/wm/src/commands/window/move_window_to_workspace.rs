@@ -4,7 +4,10 @@ use wm_common::WindowState;
 
 use crate::{
   commands::{
-    container::{move_container_within_tree, set_focused_descendant},
+    container::{
+      move_container_within_tree, set_focused_descendant,
+      tiling_insertion_target,
+    },
     workspace::activate_workspace,
   },
   models::{WindowContainer, WorkspaceTarget},
@@ -91,10 +94,13 @@ pub fn move_window_to_workspace(
     match (window.is_tiling_window(), insertion_sibling.is_some()) {
       (true, true) => {
         if let Some(insertion_sibling) = insertion_sibling {
+          let (parent, index) =
+            tiling_insertion_target(&insertion_sibling.into())
+              .context("No insertion parent.")?;
           move_container_within_tree(
             &window.clone().into(),
-            &insertion_sibling.clone().parent().context("No parent.")?,
-            insertion_sibling.index() + 1,
+            &parent,
+            index,
             state,
           )?;
         }

@@ -1,5 +1,5 @@
 use anyhow::Context;
-use wm_common::{TilingDirection, WindowState};
+use wm_common::{ContainerLayout, TilingDirection, WindowState};
 use wm_platform::{Direction, Rect};
 
 use crate::{
@@ -295,8 +295,9 @@ fn invert_workspace_tiling_direction(
   // we create a split container around 1 and 2. This results in
   // H[H[1 V[2 3]]], and V[H[1 V[2]] 3] after the tiling direction change.
   if workspace_children.len() > 1 {
-    let split_container = SplitContainer::new(
+    let split_container = SplitContainer::with_layout(
       workspace.tiling_direction(),
+      workspace.layout(),
       config.value.gaps.clone(),
     );
 
@@ -309,6 +310,7 @@ fn invert_workspace_tiling_direction(
 
   // Invert the tiling direction of the workspace.
   workspace.set_tiling_direction(workspace.tiling_direction().inverse());
+  workspace.set_layout(ContainerLayout::Tiles);
 
   let target_index = match direction {
     Direction::Left | Direction::Up => 0,

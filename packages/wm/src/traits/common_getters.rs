@@ -108,9 +108,9 @@ pub trait CommonGetters {
   }
 
   fn self_and_descendants(&self) -> Descendants {
-    let mut stack = self.children();
-    stack.push_front(self.as_container());
-    Descendants { stack }
+    Descendants {
+      stack: VecDeque::from([self.as_container()]),
+    }
   }
 
   /// Children in order of last focus.

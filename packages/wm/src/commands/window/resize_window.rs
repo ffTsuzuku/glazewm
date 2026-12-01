@@ -7,88 +7,57 @@ use crate::{
   wm_state::WmState,
 };
 
+/// Resizes the tiled allocation or floating rectangle by the requested
+/// deltas.
 pub fn resize_window(
   window: &WindowContainer,
   width_delta: Option<LengthValue>,
   height_delta: Option<LengthValue>,
   state: &mut WmState,
 ) -> anyhow::Result<()> {
-  let window_rect = window.to_rect()?;
+  let width = target_length(window, width_delta, true)?;
+  let height = target_length(window, height_delta, false)?;
+  set_window_size(window.clone(), width, height, state)
+}
 
-  let target_width = match width_delta {
-    Some(delta) => {
-      let parent_width = match window.as_tiling_container() {
-        Ok(tiling_window) => tiling_window
-          .container_to_resize(true)?
-          .and_then(|container| container.parent())
-          .and_then(|parent| {
-            parent.to_rect().ok().map(|rect| rect.width())
-          })
-          .and_then(|parent_width| {
-            let (horizontal_gap, _) = tiling_window.inner_gaps().ok()?;
-
-            #[allow(
-              clippy::cast_possible_wrap,
-              clippy::cast_possible_truncation
-            )]
-            Some(
-              parent_width
-                - horizontal_gap
-                  * tiling_window.tiling_siblings().count() as i32,
-            )
-          }),
-        _ => window.parent().and_then(|parent| {
-          parent.to_rect().ok().map(|rect| rect.width())
-        }),
-      };
-
-      parent_width.map(|parent_width| {
-        window_rect.width() + delta.to_px(parent_width, None)
-      })
-    }
-    _ => None,
+/// Converts a delta using the allocation that will actually be resized.
+fn target_length(
+  window: &WindowContainer,
+  delta: Option<LengthValue>,
+  is_width: bool,
+) -> anyhow::Result<Option<LengthValue>> {
+  let Some(delta) = delta else {
+    return Ok(None);
   };
-
-  let target_height = match height_delta {
-    Some(delta) => {
-      let parent_height = match window.as_tiling_container() {
-        Ok(tiling_window) => tiling_window
-          .container_to_resize(false)?
-          .and_then(|container| container.parent())
-          .and_then(|parent| {
-            parent.to_rect().ok().map(|rect| rect.height())
-          })
-          .and_then(|parent_height| {
-            let (_, vertical_gap) = tiling_window.inner_gaps().ok()?;
-
-            #[allow(
-              clippy::cast_possible_wrap,
-              clippy::cast_possible_truncation
-            )]
-            Some(
-              parent_height
-                - vertical_gap
-                  * tiling_window.tiling_siblings().count() as i32,
-            )
-          }),
-        _ => window.parent().and_then(|parent| {
-          parent.to_rect().ok().map(|rect| rect.height())
-        }),
-      };
-
-      parent_height.map(|parent_height| {
-        window_rect.height() + delta.to_px(parent_height, None)
-      })
-    }
-    _ => None,
+  let (rect, available) = if let Ok(window) = window.as_tiling_container()
+  {
+    let Some(allocation) = window.container_to_resize(is_width)? else {
+      return Ok(None);
+    };
+    (
+      allocation.to_rect()?,
+      allocation.resize_available_length(is_width)?,
+    )
+  } else {
+    let Some(parent) = window.parent() else {
+      return Ok(None);
+    };
+    let parent_rect = parent.to_rect()?;
+    (
+      window.to_rect()?,
+      if is_width {
+        parent_rect.width()
+      } else {
+        parent_rect.height()
+      },
+    )
   };
-
-  set_window_size(
-    window.clone(),
-    target_width.map(LengthValue::from_px),
-    target_height.map(LengthValue::from_px),
-    state,
-  )?;
-
-  Ok(())
+  let current = if is_width {
+    rect.width()
+  } else {
+    rect.height()
+  };
+  Ok(Some(LengthValue::from_px(
+    current + delta.to_px(available, None),
+  )))
 }

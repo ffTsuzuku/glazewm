@@ -88,7 +88,8 @@ impl DisplayExtWindows for Display {
 /// - **macOS**: This corresponds to an `NSScreen`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Display {
-  pub(crate) inner: platform_impl::Display,
+  pub(crate) inner:
+    crate::native_handle::NativeHandle<platform_impl::Display>,
 }
 
 impl Display {

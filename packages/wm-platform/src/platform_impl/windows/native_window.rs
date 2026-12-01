@@ -746,7 +746,9 @@ impl Eq for NativeWindow {}
 
 impl From<NativeWindow> for crate::NativeWindow {
   fn from(window: NativeWindow) -> Self {
-    crate::NativeWindow { inner: window }
+    crate::NativeWindow {
+      inner: window.into(),
+    }
   }
 }
 

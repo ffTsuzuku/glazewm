@@ -160,6 +160,10 @@ pub enum InvokeCommand {
   AdjustBorders(InvokeAdjustBordersCommand),
   Close,
   Focus(InvokeFocusCommand),
+  /// Groups a tiling window with another window on the same workspace.
+  Group(InvokeGroupCommand),
+  /// Extracts a window from its accordion group or dissolves the group.
+  Ungroup(InvokeUngroupCommand),
   Ignore,
   Move(InvokeMoveCommand),
   MoveWorkspace {
@@ -314,6 +318,28 @@ pub struct InvokeAdjustBordersCommand {
 
 #[derive(Args, Clone, Debug, PartialEq, Serialize)]
 #[group(required = true, multiple = false)]
+pub struct InvokeGroupCommand {
+  /// Neighbor to group with, within the current workspace.
+  #[clap(long)]
+  pub direction: Option<Direction>,
+  /// ID of a specific tiling window to group with.
+  #[clap(long = "with")]
+  pub with: Option<Uuid>,
+}
+
+#[derive(Args, Clone, Debug, PartialEq, Serialize)]
+#[group(required = true, multiple = false)]
+pub struct InvokeUngroupCommand {
+  /// Side on which to place the extracted window.
+  #[clap(long)]
+  pub direction: Option<Direction>,
+  /// Dissolve the entire nearest accordion group into tiles.
+  #[clap(long)]
+  pub all: bool,
+}
+
+#[derive(Args, Clone, Debug, PartialEq, Serialize)]
+#[group(required = true, multiple = false)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct InvokeFocusCommand {
   #[clap(long)]
@@ -438,4 +464,53 @@ pub struct InvokeUpdateWorkspaceConfig {
 
   #[clap(long)]
   pub keep_alive: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn parses_grouping_commands_from_cli_and_config_strings() {
+    let id = Uuid::new_v4();
+    for command in [
+      "group --direction right".to_string(),
+      format!("group --with {id}"),
+      "ungroup --direction left".to_string(),
+      "ungroup --all".to_string(),
+    ] {
+      let cli = InvokeCommand::try_parse_from(
+        std::iter::once("").chain(command.split_whitespace()),
+      )
+      .unwrap();
+      let config = InvokeCommand::deserialize(
+        serde::de::value::StringDeserializer::<serde::de::value::Error>::new(command)
+      ).unwrap();
+      assert_eq!(cli, config);
+    }
+    let args = AppCommand::try_parse_from([
+      "glazewm",
+      "command",
+      "--id",
+      &id.to_string(),
+      "group",
+      "--direction",
+      "right",
+    ])
+    .unwrap();
+    assert!(
+      matches!(args, AppCommand::Command { subject_container_id: Some(source), command: InvokeCommand::Group(_) } if source == id)
+    );
+  }
+
+  #[test]
+  fn rejects_missing_conflicting_and_invalid_grouping_targets() {
+    for command in [
+      "group", "group --with invalid", "group --direction invalid",
+      "group --direction right --with 00000000-0000-0000-0000-000000000000",
+      "ungroup", "ungroup --all --direction left", "ungroup --direction invalid",
+    ] {
+      assert!(InvokeCommand::try_parse_from(std::iter::once("").chain(command.split_whitespace())).is_err(), "Accepted {command}.");
+    }
+  }
 }

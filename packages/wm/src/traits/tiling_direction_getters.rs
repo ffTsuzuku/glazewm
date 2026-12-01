@@ -39,10 +39,9 @@ pub trait TilingDirectionGetters: CommonGetters {
     &self,
     direction: &Direction,
   ) -> Option<TilingContainer> {
-    // When the tiling direction is the inverse of the direction, return
-    // the last focused tiling child.
-    if self.tiling_direction()
-      != TilingDirection::from_direction(direction)
+    if self.layout() == ContainerLayout::Accordion
+      || self.tiling_direction()
+        != TilingDirection::from_direction(direction)
     {
       return self
         .child_focus_order()

@@ -73,6 +73,45 @@ Below is a cheat sheet of all available commands and their default keybindings.
 
 ![Infographic](/resources/assets/cheatsheet.png)
 
+## Accordion groups
+
+An accordion group overlaps its windows within one tile. A workspace can contain a group beside other tiles or groups.
+
+To group the focused tiling window with a neighboring window, run:
+
+```sh
+glazewm command group --direction right
+```
+
+Use `left`, `right`, `up`, or `down`. The target must be on the same workspace. If the target belongs to an accordion group, the source joins that group. Grouping two windows already in the same group has no effect.
+
+To choose specific open windows, get their IDs from `glazewm query windows`, then run:
+
+```sh
+glazewm command --id <source-window-id> group --with <target-window-id>
+```
+
+Both windows must be tiling windows. The command preserves the currently focused window. Grouping sibling windows retains their combined allocation. Grouping across different parents anchors the group at the target and redistributes the source's freed space.
+
+To extract one window or dissolve its group, run:
+
+```sh
+glazewm command ungroup --direction left
+glazewm command ungroup --all
+```
+
+Extraction supports all four directions and retains the group's former combined allocation. Ungrouping a window outside a group has no effect. A group with one remaining window collapses. To change workspace-wide layout, target its ID with `glazewm command --id <workspace-id> set-layout accordion` or `set-layout tiles`. Without a workspace ID, a grouped window changes its own group's layout.
+
+New tiled windows open outside nested accordion groups. Moving a window to another workspace also inserts it outside that workspace's groups. A floating window can return to its saved group if that group still exists.
+
+Resizing a group member resizes the group's outer tile. Focus returns to the most recently focused member when you enter a group. Groups start with their parent's tiling direction. To change the peeking direction, find the split ID in `glazewm query workspaces` and run:
+
+```sh
+glazewm command --id <group-id> set-tiling-direction vertical
+```
+
+Set `gaps.accordion_padding` to change the visible window edges. Its default is `30px`. Set it to `0px` for complete overlap. The sample config binds grouping to `alt+ctrl+arrow`, extraction to `alt+ctrl+shift+arrow`, and dissolution to `alt+ctrl+s`.
+
 ## Config documentation
 
 The [default config](https://github.com/glzr-io/glazewm/blob/main/resources/assets/sample-config.yaml) file is generated at `%userprofile%\.glzr\glazewm\config.yaml`.
