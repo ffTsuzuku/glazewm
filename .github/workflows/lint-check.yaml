@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           # MacOS (Apple Silicon)
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: aarch64-apple-darwin
           # Windows (x64)
           - platform: windows-latest

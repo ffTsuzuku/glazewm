@@ -31,10 +31,10 @@ jobs:
       matrix:
         include:
           # MacOS (Intel)
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: x86_64-apple-darwin
           # MacOS (Apple Silicon)
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: aarch64-apple-darwin
           # 64-bit Windows (Intel & AMD)
           - platform: windows-latest
