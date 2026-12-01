@@ -1,10 +1,13 @@
 name: Release
 
 on:
+  push:
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       version_number:
         type: string
+        required: true
         description: Version number to use for the build (e.g. `1.0.0`).
 
 permissions:
@@ -14,17 +17,43 @@ concurrency:
   group: release
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.version.outputs.number }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version_number }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$INPUT_VERSION"
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Version must be a numeric X.Y.Z value.' >&2
+            exit 1
+          fi
+          echo "number=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
   package:
+    needs: version
     uses: ./.github/workflows/package.yaml
     secrets: inherit
     with:
-      version_number: ${{ inputs.version_number }}
+      version_number: ${{ needs.version.outputs.number }}
 
   release:
-    needs: package
+    needs: [version, package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download installers
         uses: actions/download-artifact@v8
@@ -34,25 +63,60 @@ jobs:
 
       - name: Rename installers
         env:
-          # Add a `v` prefix to the version number.
-          VERSION: v${{ inputs.version_number }}
+          VERSION: ${{ needs.version.outputs.tag }}
         run: |
+          for installer in installer-universal.exe installer-arm64.msi installer-x64.msi installer-universal.dmg; do
+            test -s "$installer"
+          done
           mv installer-universal.exe "glazewm-$VERSION.exe"
           mv installer-arm64.msi "standalone-glazewm-$VERSION-arm64.msi"
           mv installer-x64.msi "standalone-glazewm-$VERSION-x64.msi"
           mv installer-universal.dmg "glazewm-$VERSION.dmg"
+          sha256sum "glazewm-$VERSION.exe" \
+            "standalone-glazewm-$VERSION-arm64.msi" \
+            "standalone-glazewm-$VERSION-x64.msi" \
+            "glazewm-$VERSION.dmg" > SHA256SUMS
 
-      - name: Create draft release
+      - name: Publish release
         env:
-          # Add a `v` prefix to the version number.
-          VERSION: v${{ inputs.version_number }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_SIGNED: ${{ needs.package.outputs.windows_signed }}
+          MACOS_SIGNED: ${{ needs.package.outputs.macos_signed }}
+          MACOS_NOTARIZED: ${{ needs.package.outputs.macos_notarized }}
         run: |
+          TAG_ARGS=(--target "$GITHUB_SHA")
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            test "$(git rev-parse "$VERSION^{commit}")" = "$GITHUB_SHA"
+            TAG_ARGS+=(--verify-tag)
+          fi
+          {
+            cat <<'NOTES'
+          Adds explicit accordion grouping and ungrouping beside ordinary tiles.
+
+          Commands: `group --direction right`, `group --with <window-id>`, `ungroup --direction left`, and `ungroup --all`.
+
+          Includes layout cleanup, group resizing, focus recency, and window insertion fixes.
+
+          NOTES
+            if [[ "$WINDOWS_SIGNED" != true ]]; then
+              echo 'Windows installers are unsigned. UIAccess is disabled.'
+            fi
+            if [[ "$MACOS_SIGNED" != true ]]; then
+              echo 'The macOS app is ad-hoc signed.'
+            fi
+            if [[ "$MACOS_NOTARIZED" != true ]]; then
+              echo 'The macOS DMG is not Apple notarized.'
+            fi
+            echo
+            echo "Source commit: $GITHUB_SHA. SHA256SUMS contains installer checksums."
+          } > release-notes.md
           gh release create "$VERSION" \
             --title "$VERSION" \
-            --generate-notes \
-            --draft \
+            "${TAG_ARGS[@]}" \
+            --notes-file release-notes.md \
             "./glazewm-$VERSION.exe#$VERSION for Windows (standard)" \
             "./standalone-glazewm-$VERSION-arm64.msi#$VERSION for Windows (standalone, arm64)" \
             "./standalone-glazewm-$VERSION-x64.msi#$VERSION for Windows (standalone, x64)" \
-            "./glazewm-$VERSION.dmg#$VERSION for macOS"
+            "./glazewm-$VERSION.dmg#$VERSION for macOS" \
+            SHA256SUMS

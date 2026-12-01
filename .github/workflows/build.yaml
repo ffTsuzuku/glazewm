@@ -64,7 +64,15 @@ jobs:
           # Include `wm-watcher` when building for Windows.
           SCOPE: ${{ matrix.platform == 'windows-latest' && '--workspace' || '' }}
         shell: bash
-        run: cargo build --locked --release --target ${{ matrix.target }} $SCOPE $FEATURES
+        run: |
+          args=(--locked --release --target "${{ matrix.target }}")
+          if [[ -n "$SCOPE" ]]; then
+            args+=(--workspace)
+          fi
+          if [[ -n "$FEATURES" ]]; then
+            args+=(--features ui_access)
+          fi
+          cargo build "${args[@]}"
 
       - name: Create upload directory
         shell: bash
@@ -122,6 +130,7 @@ jobs:
       - name: Publish rolling nightly release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: nightly
         shell: bash
         run: |

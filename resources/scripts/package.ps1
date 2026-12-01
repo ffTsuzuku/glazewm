@@ -1,8 +1,12 @@
 # Usage: ./resources/scripts/package.ps1 -VersionNumber 1.0.0
 param(
   [Parameter(Mandatory=$true)]
-  [string]$VersionNumber
+  [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')]
+  [string]$VersionNumber,
+  [switch]$EnableUiAccess
 )
+
+$ErrorActionPreference = "Stop"
 
 function ExitOnError() {
   if ($LASTEXITCODE -ne 0) {
@@ -17,6 +21,7 @@ function SignFiles() {
   )
 
   if (!(Get-Command "azuresigntool" -ErrorAction SilentlyContinue)) {
+    if ($EnableUiAccess) { throw "UIAccess requires AzureSignTool and signing credentials." }
     Write-Output "Skipping signing because AzureSignTool is not installed."
     Return
   }
@@ -31,7 +36,8 @@ function SignFiles() {
   )
 
   foreach ($secret in $secrets) {
-    if (!(Test-Path "env:$secret")) {
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($secret))) {
+      if ($EnableUiAccess) { throw "UIAccess requires signing credential '$secret'." }
       Write-Output "Skipping signing due to missing secret '$secret'."
       Return
     }
@@ -88,7 +94,9 @@ function BuildExes() {
     if (($sourcePaths | Where-Object { !(Test-Path $_) }).Count -gt 0) {
       Write-Output "Build artifact not found for target '$target'. Building now..."
 
-      cargo build --locked --release --target $target --features ui_access
+      $buildArgs = @("build", "--locked", "--release", "--workspace", "--target", $target)
+      if ($EnableUiAccess) { $buildArgs += @("--features", "ui_access") }
+      cargo @buildArgs
       ExitOnError
 
       Write-Output "Build completed successfully for target '$target'."
@@ -113,6 +121,7 @@ function BuildInstallers() {
       -out "./out/installer-$arch.msi" "./resources/wix/standalone.wxs" "./resources/wix/standalone-ui.wxs" `
       -d VERSION_NUMBER="$VersionNumber" `
       -d EXE_DIR="out/$arch"
+    ExitOnError
   }
 
   SignFiles @("out/installer-x64.msi", "out/installer-arm64.msi")
@@ -121,14 +130,17 @@ function BuildInstallers() {
   wix build -arch "x64" -ext WixToolset.BootstrapperApplications.wixext `
     -out "./out/unsigned-installer-universal.exe" "./resources/wix/bundle.wxs" `
     -d VERSION_NUMBER="$VersionNumber"
+  ExitOnError
 
   Write-Output "Detaching & reattaching Burn engine for signing"
   wix burn detach "./out/unsigned-installer-universal.exe" -engine "./out/engine.exe"
+  ExitOnError
   SignFiles @("out/engine.exe")
 
   wix burn reattach "./out/unsigned-installer-universal.exe" `
     -engine "./out/engine.exe" `
     -o "./out/installer-universal.exe"
+  ExitOnError
 
   SignFiles @("out/installer-universal.exe")
 }

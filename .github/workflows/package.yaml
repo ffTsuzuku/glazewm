@@ -7,25 +7,81 @@ on:
         type: string
         default: 0.0.0
         description: Version number to use for the build (e.g. `1.0.0`).
+      enable_ui_access:
+        type: boolean
+        default: false
+        description: Enable Windows UIAccess. Requires configured signing credentials.
+    outputs:
+      windows_signed:
+        value: ${{ jobs.validate.outputs.windows_signed }}
+      macos_signed:
+        value: ${{ jobs.validate.outputs.macos_signed }}
+      macos_notarized:
+        value: ${{ jobs.validate.outputs.macos_notarized }}
   workflow_dispatch:
     inputs:
       version_number:
         type: string
         default: 0.0.0
         description: Version number to use for the build (e.g. `1.0.0`).
+      enable_ui_access:
+        type: boolean
+        default: false
+        description: Enable Windows UIAccess. Requires configured signing credentials.
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      windows_signed: ${{ steps.signing.outputs.windows_signed }}
+      macos_signed: ${{ steps.signing.outputs.macos_signed }}
+      macos_notarized: ${{ steps.signing.outputs.macos_notarized }}
+    steps:
+      - id: signing
+        env:
+          VERSION: ${{ inputs.version_number }}
+          UI_ACCESS: ${{ inputs.enable_ui_access }}
+          WINDOWS_SIGNED: ${{ secrets.AZ_VAULT_URL != '' && secrets.AZ_CERT_NAME != '' && secrets.AZ_CLIENT_ID != '' && secrets.AZ_CLIENT_SECRET != '' && secrets.AZ_TENANT_ID != '' && vars.RFC3161_TIMESTAMP_URL != '' }}
+          MACOS_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          NOTARIZATION_CONFIGURED: ${{ secrets.APPLE_ID != '' && secrets.APPLE_ID_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        shell: bash
+        run: |
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Version must be a numeric X.Y.Z value.' >&2
+            exit 1
+          fi
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          if [[ ${#MAJOR} -gt 3 || ${#MINOR} -gt 3 || ${#PATCH} -gt 5 ]] || (( MAJOR > 255 || MINOR > 255 || PATCH > 65535 )); then
+            echo 'Version exceeds Windows Installer version limits.' >&2
+            exit 1
+          fi
+          if [[ "$UI_ACCESS" == true && "$WINDOWS_SIGNED" != true ]]; then
+            echo 'Windows UIAccess requires configured signing credentials.' >&2
+            exit 1
+          fi
+          MACOS_NOTARIZED=false
+          if [[ "$MACOS_SIGNED" == true && "$NOTARIZATION_CONFIGURED" == true ]]; then
+            MACOS_NOTARIZED=true
+          fi
+          {
+            echo "windows_signed=$WINDOWS_SIGNED"
+            echo "macos_signed=$MACOS_SIGNED"
+            echo "macos_notarized=$MACOS_NOTARIZED"
+          } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: validate
     uses: ./.github/workflows/build.yaml
     with:
-      enable_ui_access: true
+      enable_ui_access: ${{ inputs.enable_ui_access }}
       version_number: ${{ inputs.version_number }}
 
   package-windows:
-    needs: build
+    needs: [validate, build]
     runs-on: windows-latest
     env:
       VERSION: ${{ inputs.version_number }}
+      ENABLE_UI_ACCESS: ${{ inputs.enable_ui_access }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +109,15 @@ jobs:
           AZ_TENANT_ID: ${{ secrets.AZ_TENANT_ID }}
           RFC3161_TIMESTAMP_URL: ${{ vars.RFC3161_TIMESTAMP_URL }}
         run: |
-          ./resources/scripts/package.ps1 -VersionNumber $env:VERSION
+          ./resources/scripts/package.ps1 -VersionNumber $env:VERSION -EnableUiAccess:($env:ENABLE_UI_ACCESS -eq 'true')
+
+      - name: Verify Windows installers
+        shell: pwsh
+        run: |
+          foreach ($name in @('installer-universal.exe', 'installer-arm64.msi', 'installer-x64.msi')) {
+            $installer = Get-Item "out/$name" -ErrorAction Stop
+            if ($installer.Length -eq 0) { throw "Empty installer: $name" }
+          }
 
       - uses: actions/upload-artifact@v6
         with:
@@ -62,10 +126,12 @@ jobs:
           path: out/installer-*
 
   package-macos:
-    needs: build
+    needs: [validate, build]
     runs-on: macos-latest
     env:
       VERSION: ${{ inputs.version_number }}
+      SIGNING_ENABLED: ${{ needs.validate.outputs.macos_signed }}
+      NOTARIZATION_ENABLED: ${{ needs.validate.outputs.macos_notarized }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,9 +150,11 @@ jobs:
               "target/aarch64-apple-darwin/release/$binary" \
               -output "temp/$binary"
             chmod +x "temp/$binary"
+            lipo -verify_arch x86_64 arm64 "temp/$binary"
           done
 
       - name: Import signing certificate
+        if: env.SIGNING_ENABLED == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -100,8 +168,8 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
           # Import the certificate.
-          echo "$APPLE_CERTIFICATE" | base64 --decode > $RUNNER_TEMP/certificate.p12
-          security import $RUNNER_TEMP/certificate.p12 \
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" \
             -P "$APPLE_CERTIFICATE_PASSWORD" \
             -A \
             -t cert \
@@ -111,10 +179,11 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN_PATH"
 
           # Store the keychain path for later steps.
-          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> $GITHUB_ENV
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
       # Make sure to sign the binaries before they're copied into the app bundle.
       - name: Sign universal binaries
+        if: env.SIGNING_ENABLED == 'true'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -157,12 +226,19 @@ jobs:
           echo -n "APPL????" > "$CONTENTS_DIR/PkgInfo"
 
       - name: Sign app bundle
+        if: env.SIGNING_ENABLED == 'true'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           codesign --force --options runtime --timestamp \
             --sign "$APPLE_SIGNING_IDENTITY" \
             temp/GlazeWM.app
+          codesign --verify --verbose=2 --deep --strict temp/GlazeWM.app
+
+      - name: Ad-hoc sign app bundle
+        if: env.SIGNING_ENABLED != 'true'
+        run: |
+          codesign --force --deep --sign - temp/GlazeWM.app
           codesign --verify --verbose=2 --deep --strict temp/GlazeWM.app
 
       - name: Create DMG
@@ -181,6 +257,7 @@ jobs:
             installer-universal.dmg
 
       - name: Sign DMG
+        if: env.SIGNING_ENABLED == 'true'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -189,6 +266,7 @@ jobs:
             installer-universal.dmg
 
       - name: Notarize DMG
+        if: env.NOTARIZATION_ENABLED == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
@@ -203,6 +281,11 @@ jobs:
 
           # Staple the notarization ticket to the DMG.
           xcrun stapler staple installer-universal.dmg
+
+      - name: Verify DMG
+        run: |
+          test -s installer-universal.dmg
+          hdiutil verify installer-universal.dmg
 
       - name: Upload DMG
         uses: actions/upload-artifact@v6

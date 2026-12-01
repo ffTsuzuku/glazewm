@@ -2,13 +2,17 @@
 set -e
 
 VERSION="${1:-0.0.0}"
+if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo 'Version must be a numeric X.Y.Z value.' >&2
+  exit 1
+fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$ROOT_DIR"
 
 echo "==> Building GlazeWM in release mode..."
 source "$HOME/.cargo/env" 2>/dev/null || true
-cargo build --release --bin glazewm --bin glazewm-cli
+VERSION_NUMBER="$VERSION" cargo build --locked --release --bin glazewm --bin glazewm-cli
 
 OUT_DIR="$ROOT_DIR/out"
 TEMP_DIR="$ROOT_DIR/temp"
