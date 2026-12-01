@@ -150,7 +150,7 @@ jobs:
               "target/aarch64-apple-darwin/release/$binary" \
               -output "temp/$binary"
             chmod +x "temp/$binary"
-            lipo -verify_arch x86_64 arm64 "temp/$binary"
+            lipo "temp/$binary" -verify_arch x86_64 arm64
           done
 
       - name: Import signing certificate
